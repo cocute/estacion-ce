@@ -1,0 +1,89 @@
+name: Compilar EstacionCE
+
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", ".github/workflows/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CEGCC_COMMIT: 392b058298c7c6d7d4fefeb9afad7e82a55217d7
+  CEGCC_PREFIX: /opt/cegcc
+
+jobs:
+  compilar:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      # El compilador para Windows CE (cegcc) se compila una sola vez y se guarda en cache.
+      - name: Recuperar compilador de la cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CEGCC_PREFIX }}
+          key: cegcc-arm-${{ env.CEGCC_COMMIT }}-sin-gdb-v1
+
+      - name: Compilar cegcc (solo la primera vez, ~1-2 h)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flex bison texinfo libgmp-dev libmpfr-dev libmpc-dev zlib1g-dev
+          git clone https://github.com/MaxKellermann/cegcc-build /tmp/cegcc-src
+          cd /tmp/cegcc-src
+          git checkout "$CEGCC_COMMIT"
+          git submodule update --init --depth 1
+          # el depurador (gdb) no hace falta y falla con Python moderno
+          sed -i 's|\t--disable-werror$|\t--disable-werror --disable-gdb --disable-gdbserver --disable-sim --without-python|' build.sh
+          sudo mkdir -p "$CEGCC_PREFIX" && sudo chown "$USER" "$CEGCC_PREFIX"
+          mkdir /tmp/cegcc-out && cd /tmp/cegcc-out
+          /tmp/cegcc-src/build.sh --prefix="$CEGCC_PREFIX" -j "$(nproc)" > build.log 2>&1 || { tail -80 build.log; exit 1; }
+
+      - name: Compilar EstacionCE.exe (radio, Windows CE ARM)
+        run: |
+          export PATH="$CEGCC_PREFIX/bin:$PATH"
+          mkdir -p salida
+          arm-mingw32ce-gcc -O2 -Wall -DUNICODE -D_UNICODE -DUNDER_CE app/estacion.c \
+            -o salida/EstacionCE.exe -lwininet -lm
+          arm-mingw32ce-strip salida/EstacionCE.exe
+          cp app/estacion.txt salida/
+
+      - name: Compilar EstacionPC.exe (prueba en Windows 10/11)
+        run: |
+          sudo apt-get install -y gcc-mingw-w64-x86-64
+          x86_64-w64-mingw32-gcc -O2 -municode -mwindows -DUNICODE app/estacion.c \
+            -o salida/EstacionPC.exe -lwininet -lm
+
+      - name: Capturas de pantalla (mismo codigo de dibujo)
+        run: |
+          sudo apt-get install -y libcairo2-dev fonts-dejavu-core
+          gcc -DPREVIEW -O1 app/estacion.c -o /tmp/preview $(pkg-config --cflags --libs cairo) -lm
+          /tmp/preview 800 480 salida/captura_800x480.png
+          /tmp/preview 1024 600 salida/captura_1024x600.png
+          /tmp/preview 800 480 salida/captura_lluvia.png lluvia
+
+      - name: Subir como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: EstacionCE
+          path: salida/
+
+      - name: Publicar en la release "ultima"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ultima
+          name: Última versión
+          prerelease: true
+          make_latest: false
+          body: |
+            Compilado automáticamente desde ${{ github.sha }}.
+            Copia **EstacionCE.exe** y **estacion.txt** a `\SDMemory\APPS\ESTACION\` en la radio.
+          files: |
+            salida/EstacionCE.exe
+            salida/estacion.txt
+            salida/EstacionPC.exe
+            salida/captura_800x480.png
