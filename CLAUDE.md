@@ -16,6 +16,7 @@ App nativa Win32 en C (`app/estacion.c`, un solo fichero) que muestra a pantalla
 - `worker/worker.js` es el **Cloudflare Worker** `https://estacion.cocute.workers.dev` (el usuario lo despliega a mano en el panel de Cloudflare).
   - `/` → JSON de IALMUDVA4 (formato `observations` de api.weather.com v2/pws, unidades métricas)
   - `/?id=XXXX` → cualquier estación
+  - `/` añade el bloque `resumen`: `maxHoy`, `minHoy` (de observations/all/1day), `lluviaMes`, `lluviaAno` (suma de history/daily: primero prueba `startDate/endDate`, si no día a día, máx. 20 consultas por petición; `calculando:1` mientras falta). Meses guardados en memoria y en KV `DATOS` si está enlazado.
   - `/cerca?lat=..&lon=..[&formato=texto]` → estaciones cercanas (v3/location/near, product=pws)
   - Clave de la API en la variable secreta `WU_KEY` (nunca en el código ni en la radio). Cache 90 s.
   - Límite de la API gratuita de dueños de PWS: 1500 consultas/día, 30/minuto.
@@ -23,6 +24,7 @@ App nativa Win32 en C (`app/estacion.c`, un solo fichero) que muestra a pantalla
 - La app lee la URL de `estacion.txt` (primera línea) junto al .exe; por defecto prueba `http://` y luego `https://` (WinCE 7 tiene TLS antiguo).
 
 ## Código
+- Cierzo = viento de 260–350° y bochorno = 95–175°, con al menos 5 km/h (`vientoLocal`). Valores del resumen que no llegan = `NADA` (-9999), y no se pintan.
 - Capa de dibujo propia (`d_rect`, `d_rrect`, `d_ellipse`, `d_poly`, `d_line`, `d_ring`, `d_text`) con dos implementaciones:
   GDI (Windows/WinCE, solo primitivas que existen en CE: nada de Arc/Pie/GradientFill/MoveToEx) y cairo (`-DPREVIEW`, para generar capturas PNG en Linux con el mismo código).
 - Iconos dibujados por código (sol, nubes, lluvia, luna, gota, termómetro con nivel, barómetro, paraguas, rosa de los vientos). Sin ficheros de imagen.

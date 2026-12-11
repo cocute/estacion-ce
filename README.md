@@ -12,9 +12,22 @@ En **Releases → "Última versión"** (o en la pestaña **Actions**, último ru
 
 La primera compilación tarda 1–2 horas (hay que compilar el compilador para Windows CE). Las siguientes, unos minutos.
 
+## Qué muestra
+- Temperatura actual, **máxima y mínima de hoy**, sensación y rocío.
+- Viento con rosa de los vientos, racha y si es **cierzo** (del noroeste) o **bochorno** (del sureste).
+- Humedad, presión, sol/UV y lluvia de hoy, del **mes** y del **año**.
+
 ## Uso
 - Tocar la pantalla: actualizar. Botón **X**: salir. Se actualiza sola cada 60 s.
 - La radio necesita internet. La dirección de los datos está en `estacion.txt`.
+
+## Worker: lluvia del mes y del año
+Para la lluvia del año el worker suma los totales de cada día. La primera vez tarda unos minutos
+(la radio muestra "Año calculando...") y después solo pide el día nuevo.
+Para que no lo tenga que recalcular cada vez que Cloudflare reinicia el worker, conviene darle un almacén **KV**:
+1. Cloudflare → **Storage & Databases → KV → Create**, nombre `estacion-datos`.
+2. Workers → tu worker → **Settings → Bindings → Add → KV namespace**: nombre de la variable `DATOS`, namespace `estacion-datos`.
+Sin KV también funciona, pero recalcula más a menudo.
 
 ## Carpetas
 - `app/` — código de la app (C, Win32) y su icono (`estacion.ico`, metido en el .exe con `estacion.rc`).

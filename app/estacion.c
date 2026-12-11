@@ -46,7 +46,13 @@ typedef struct {
     double lluviaHoy, lluviaRate;
     double uv, solar, elev;
     int    dir;
+    /* resumen que calcula el worker (NADA si no llega: worker antiguo o error) */
+    double maxHoy, minHoy, lluviaMes, lluviaAno;
+    int    calculando;          /* el worker aun esta sumando la lluvia del año */
 } DATOS;
+
+#define NADA (-9999.0)
+#define HAY(v) ((v) > NADA + 1)
 
 static DATOS g_d;
 static int   g_hayDatos = 0;
@@ -348,6 +354,15 @@ static const WCHAR *beaufort(double k)
     return L"Temporal fuerte";
 }
 
+/* viento tipico del valle del Ebro: cierzo (del noroeste) y bochorno (del sureste) */
+static const WCHAR *vientoLocal(COLORREF *c)
+{
+    if (g_d.dir < 0 || g_d.viento < 5) return NULL;
+    if (g_d.dir >= 260 && g_d.dir <= 350) { *c = RGB(130, 215, 255); return L"Cierzo"; }
+    if (g_d.dir >= 95 && g_d.dir <= 175)  { *c = RGB(255, 175, 90);  return L"Bochorno"; }
+    return NULL;
+}
+
 /* colores segun temperatura: c1 arriba, c2 abajo, c texto */
 static void coloresTemp(double t, COLORREF *c1, COLORREF *c2, COLORREF *ct)
 {
@@ -411,7 +426,25 @@ static void pinta(int W, int H)
         ico_termometro(x + w * 6 / 100, y + h * 18 / 100, th, RGB(255, 90, 80),
                        (int)((g_d.temp + 10) * 2));   /* -10 grados = vacio, 40 = lleno */
         s[0] = 0; catDec1(s, g_d.temp); wcscat(s, L"\x00B0");
-        d_text(x + w * 24 / 100, y + h * 14 / 100, w * 72 / 100, th + h / 20, s, h * 17 / 100, 1, ct, 1);
+        d_text(x + w * 24 / 100, y + h * 12 / 100, w * 72 / 100, th, s, h * 17 / 100, 1, ct, 1);
+
+        /* maxima y minima de hoy: triangulo rojo arriba, azul abajo */
+        if (HAY(g_d.maxHoy) && HAY(g_d.minHoy)) {
+            int fy = y + h * 44 / 100, fh = h * 11 / 100, t = fh * 36 / 100;
+            int x1 = x + w * 26 / 100, x2 = x + w * 62 / 100, px[3], py[3];
+            px[0] = x1;         py[0] = fy + fh / 2 + t / 2;
+            px[1] = x1 + t;     py[1] = fy + fh / 2 + t / 2;
+            px[2] = x1 + t / 2; py[2] = fy + fh / 2 - t / 2;
+            d_poly(px, py, 3, RGB(255, 110, 90));
+            s[0] = 0; catDec1(s, g_d.maxHoy); wcscat(s, L"\x00B0");
+            d_text(x1 + t + t / 2, fy, x2 - x1 - t, fh, s, fh * 62 / 100, 1, blanco, 0);
+            px[0] = x2;         py[0] = fy + fh / 2 - t / 2;
+            px[1] = x2 + t;     py[1] = fy + fh / 2 - t / 2;
+            px[2] = x2 + t / 2; py[2] = fy + fh / 2 + t / 2;
+            d_poly(px, py, 3, RGB(110, 180, 255));
+            s[0] = 0; catDec1(s, g_d.minHoy); wcscat(s, L"\x00B0");
+            d_text(x2 + t + t / 2, fy, x + w - x2 - t, fh, s, fh * 62 / 100, 1, blanco, 0);
+        }
 
         /* pastillas sensacion / rocio */
         {
@@ -480,7 +513,13 @@ static void pinta(int W, int H)
                 wcscpy(s, L"km/h del "); wcscat(s, puntoCardinal(g_d.dir));
                 d_text(ux, y + h * 26 / 100, x + w - ux - m, h * 34 / 100, s, h * 12 / 100, 1, blanco, 0);
             }
-            d_text(tx, y + h * 55 / 100, tw, h * 18 / 100, beaufort(g_d.viento), h * 10 / 100, 0, RGB(200, 215, 235), 0);
+            {
+                COLORREF cl = RGB(200, 215, 235);
+                const WCHAR *loc = vientoLocal(&cl);
+                if (loc) { wcscpy(s, loc); wcscat(s, L"  \x00B7  "); wcscat(s, beaufort(g_d.viento)); }
+                else wcscpy(s, beaufort(g_d.viento));
+                d_text(tx, y + h * 55 / 100, tw, h * 18 / 100, s, h * 10 / 100, loc != NULL, cl, 0);
+            }
             wcscpy(s, L"Racha  "); catInt(s, redondo(g_d.racha)); wcscat(s, L" km/h");
             d_rrect(tx, y + h * 75 / 100, tw, h * 18 / 100, h * 9 / 100, RGB(16, 22, 36));
             d_text(tx + h / 12, y + h * 75 / 100, tw, h * 18 / 100, s, h * 10 / 100, 1, cr2, 0);
@@ -495,8 +534,9 @@ static void pinta(int W, int H)
         int k;
         for (k = 0; k < 4; k++) {
             int x = x0 + (k % 2) * (cw + m), y = y0 + (k / 2) * (ch + m);
-            int ic = ch * 62 / 100;                    /* tamaño icono */
-            int ix = x + ch * 12 / 100, iy = y + (ch - ic) / 2;
+            int lluviaLarga = (k == 2 && (HAY(g_d.lluviaMes) || g_d.calculando));
+            int ic = lluviaLarga ? ch * 48 / 100 : ch * 62 / 100;   /* tamaño icono */
+            int ix = x + ch * 12 / 100, iy = lluviaLarga ? y + ch * 10 / 100 : y + (ch - ic) / 2;
             int tx = x + ch * 12 / 100 + ic + ch / 10, tw = x + cw - tx - ch / 10;
             const WCHAR *tit = L"";
             COLORREF cv = blanco;
@@ -534,8 +574,24 @@ static void pinta(int W, int H)
                 cb = cuv;
                 break; }
             }
-            d_text(tx, y + ch * 8 / 100, tw, ch * 28 / 100, tit, ch * 17 / 100, 0, gris, 0);
-            d_text(tx, y + ch * 34 / 100, tw, ch * 36 / 100, s, ch * 25 / 100, 1, cv, 0);
+            if (lluviaLarga) {
+                d_text(tx, y + ch * 4 / 100, tw, ch * 26 / 100, tit, ch * 16 / 100, 0, gris, 0);
+                d_text(tx, y + ch * 28 / 100, tw, ch * 34 / 100, s, ch * 24 / 100, 1, cv, 0);
+            } else {
+                d_text(tx, y + ch * 8 / 100, tw, ch * 28 / 100, tit, ch * 17 / 100, 0, gris, 0);
+                d_text(tx, y + ch * 34 / 100, tw, ch * 36 / 100, s, ch * 25 / 100, 1, cv, 0);
+            }
+            if (lluviaLarga) {
+                /* franja de abajo: lluvia del mes y del año */
+                int by = y + ch * 68 / 100, bh = ch * 26 / 100, bx = x + ch / 10, bw = cw - ch / 5;
+                d_rrect(bx, by, bw, bh, bh / 2, RGB(16, 22, 36));
+                s[0] = 0;
+                if (HAY(g_d.lluviaMes)) { wcscat(s, L"Mes "); catDec1(s, g_d.lluviaMes); }
+                wcscat(s, L"   A\x00F1o ");
+                if (HAY(g_d.lluviaAno)) { catDec1(s, g_d.lluviaAno); wcscat(s, L" mm"); }
+                else wcscat(s, L"calculando...");
+                d_text(bx, by, bw, bh, s, bh * 55 / 100, 1, RGB(140, 200, 255), 1);
+            }
             if (k == 3) {
                 WCHAR u[16]; u[0] = 0; wcscat(u, L"UV "); catInt(u, redondo(g_d.uv));
                 d_text(tx, y + ch * 8 / 100, tw, ch * 28 / 100, u, ch * 17 / 100, 1, cb, 2);
@@ -567,9 +623,11 @@ int main(int argc, char **argv)
     g_d.temp = 13.7; g_d.sensacion = 13.7; g_d.rocio = 6.3; g_d.humedad = 61;
     g_d.viento = 28.1; g_d.racha = 31.3; g_d.presion = 1018.9; g_d.lluviaHoy = 0; g_d.lluviaRate = 0;
     g_d.uv = 0; g_d.solar = 95.4; g_d.elev = 437.1; g_d.dir = 306;
+    g_d.maxHoy = 15.2; g_d.minHoy = 2.1; g_d.lluviaMes = 12.4; g_d.lluviaAno = 345.6;
     if (argc > 4) { /* variante: lluvia */
         g_d.temp = 4.2; g_d.sensacion = 0.8; g_d.rocio = 3.1; g_d.humedad = 93; g_d.viento = 42;
         g_d.racha = 63; g_d.presion = 998; g_d.lluviaHoy = 7.4; g_d.lluviaRate = 1.2; g_d.solar = 30; g_d.dir = 135;
+        g_d.maxHoy = 6.8; g_d.minHoy = 1.9; g_d.lluviaMes = 41.0; g_d.lluviaAno = NADA; g_d.calculando = 1;
     }
     g_hayDatos = 1; wcscpy(g_estado, L"Actualizado");
     pinta(W, H);
@@ -665,6 +723,11 @@ static DWORD WINAPI hiloDescarga(LPVOID p)
         d.lluviaRate = jsonNum(m, "precipRate", 0);
         d.lluviaHoy  = jsonNum(m, "precipTotal", 0);
         d.elev       = jsonNum(m, "elev", 0);
+        d.maxHoy     = jsonNum(buf, "maxHoy", NADA);
+        d.minHoy     = jsonNum(buf, "minHoy", NADA);
+        d.lluviaMes  = jsonNum(buf, "lluviaMes", NADA);
+        d.lluviaAno  = jsonNum(buf, "lluviaAno", NADA);
+        d.calculando = jsonNum(buf, "calculando", 0) > 0;
         d.sensacion  = (d.temp < 15) ? jsonNum(m, "windChill", d.temp)
                                      : jsonNum(m, "heatIndex", d.temp);
         g_d = d;
