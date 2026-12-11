@@ -47,7 +47,8 @@ jobs:
         run: |
           export PATH="$CEGCC_PREFIX/bin:$PATH"
           mkdir -p salida
-          arm-mingw32ce-gcc -O2 -Wall -DUNICODE -D_UNICODE -DUNDER_CE app/estacion.c \
+          arm-mingw32ce-windres app/estacion.rc -O coff -o /tmp/icono_ce.o
+          arm-mingw32ce-gcc -O2 -Wall -DUNICODE -D_UNICODE -DUNDER_CE app/estacion.c /tmp/icono_ce.o \
             -o salida/EstacionCE.exe -lwininet -lm
           arm-mingw32ce-strip salida/EstacionCE.exe
           cp app/estacion.txt salida/
@@ -55,7 +56,8 @@ jobs:
       - name: Compilar EstacionPC.exe (prueba en Windows 10/11)
         run: |
           sudo apt-get install -y gcc-mingw-w64-x86-64
-          x86_64-w64-mingw32-gcc -O2 -municode -mwindows -DUNICODE app/estacion.c \
+          x86_64-w64-mingw32-windres app/estacion.rc -O coff -o /tmp/icono_pc.o
+          x86_64-w64-mingw32-gcc -O2 -municode -mwindows -DUNICODE app/estacion.c /tmp/icono_pc.o \
             -o salida/EstacionPC.exe -lwininet -lm
 
       - name: Capturas de pantalla (mismo codigo de dibujo)
@@ -87,3 +89,4 @@ jobs:
             salida/estacion.txt
             salida/EstacionPC.exe
             salida/captura_800x480.png
+            herramientas/icono.png

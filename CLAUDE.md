@@ -27,6 +27,7 @@ App nativa Win32 en C (`app/estacion.c`, un solo fichero) que muestra a pantalla
   GDI (Windows/WinCE, solo primitivas que existen en CE: nada de Arc/Pie/GradientFill/MoveToEx) y cairo (`-DPREVIEW`, para generar capturas PNG en Linux con el mismo código).
 - Iconos dibujados por código (sol, nubes, lluvia, luna, gota, termómetro con nivel, barómetro, paraguas, rosa de los vientos). Sin ficheros de imagen.
 - Nada de `swprintf`/`%s` en formatos (wsprintf de CE es limitado): se usan `catInt`/`catDec1`/`wcscat`.
+- Icono: `app/estacion.ico` (generado con `herramientas/icono.py`, Pillow; solo BMP 32/24 bits, nada de PNG dentro del .ico, por WinCE). Se enlaza con `windres app/estacion.rc`.
 - Defines: `UNDER_CE` (radio), `PREVIEW` (capturas), ninguno = Windows de PC (ventana 800x480).
 
 ## Compilación

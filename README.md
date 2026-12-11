@@ -17,6 +17,7 @@ La primera compilación tarda 1–2 horas (hay que compilar el compilador para W
 - La radio necesita internet. La dirección de los datos está en `estacion.txt`.
 
 ## Carpetas
-- `app/` — código de la app (C, Win32).
+- `app/` — código de la app (C, Win32) y su icono (`estacion.ico`, metido en el .exe con `estacion.rc`).
+- `herramientas/icono.py` — dibuja el icono; si se cambia, ejecutar `python3 herramientas/icono.py` y subir el nuevo `app/estacion.ico`.
 - `worker/` — Cloudflare Worker que sirve los datos (`estacion.cocute.workers.dev`). La clave de Weather Underground va en la variable secreta `WU_KEY`.
 - `.github/workflows/` — compilación automática.
